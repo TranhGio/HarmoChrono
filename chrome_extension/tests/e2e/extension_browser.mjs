@@ -6,9 +6,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+// Chrome names an unpacked extension after its folder. Naming it in advance lets it capture a tab without a click on its icon.
+const id = createHash("sha256").update(root).digest("hex").slice(0, 32).replace(/./g, (c) => String.fromCharCode(97 + parseInt(c, 16)));
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export async function startChrome({ language = "en" } = {}) {
@@ -17,6 +20,7 @@ export async function startChrome({ language = "en" } = {}) {
     "--headless=new", "--no-sandbox", "--no-first-run", "--disable-dev-shm-usage",
     "--remote-debugging-pipe", "--enable-unsafe-extension-debugging",
     "--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-angle=vulkan", "--ignore-gpu-blocklist",
+    `--allowlisted-extension-id=${id}`, "--autoplay-policy=no-user-gesture-required",
     `--lang=${language}`, `--user-data-dir=${path.join(tmp, "profile")}`, "about:blank",
   ], { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"], env: { ...process.env, LANGUAGE: language } });
 
@@ -43,7 +47,8 @@ export async function startChrome({ language = "en" } = {}) {
     waiting.set(id, { resolve, reject, method });
     chrome.stdio[3].write(JSON.stringify({ id, method, params, sessionId }) + "\0");
   });
-  const { id } = await cdp("Extensions.loadUnpacked", { path: root });
+  const loaded = await cdp("Extensions.loadUnpacked", { path: root });
+  if (loaded.id !== id) throw new Error(`The extension is called ${loaded.id}, not ${id}`);
 
   /** The side panel in a tab of its own. `problems` collects uncaught errors and console.error of the page. */
   async function openPanel() {
@@ -73,10 +78,18 @@ export async function startChrome({ language = "en" } = {}) {
     return { targetId, sessionId, run, until, problems };
   }
 
+  /** Another page in the active tab, for the extension to capture. */
+  async function openPage(url) {
+    const { targetId } = await cdp("Target.createTarget", { url: "about:blank" });
+    const { sessionId } = await cdp("Target.attachToTarget", { targetId, flatten: true });
+    await cdp("Target.activateTarget", { targetId });
+    await cdp("Page.navigate", { url }, sessionId);
+  }
+
   async function close() {
     chrome.kill("SIGKILL");
     await sleep(500);
     fs.rmSync(tmp, { recursive: true, force: true });
   }
-  return { cdp, openPanel, close, tmp };
+  return { cdp, openPanel, openPage, close, tmp };
 }

@@ -7,8 +7,10 @@
  */
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import http from "node:http";
 import path from "node:path";
 import { parseArgs } from "node:util";
+import { encodeWavPcm16 } from "../../audio/wav_encoder.js";
 import { sleep, startChrome } from "./extension_browser.mjs";
 
 const { values: args } = parseArgs({ options: { shots: { type: "string" } } });
@@ -61,6 +63,24 @@ async function media(kind) {
   return new File(parts, kind + (kind === "mp4" ? ".mp4" : ".webm"), { type });
 }
 
+/** A page that plays something like a voice: a buzz with formants that comes and goes four times a second. */
+async function buzzing() {
+  const rate = 16000;
+  const x = Float32Array.from({ length: 4 * rate }, (_, i) => {
+    let v = 0;
+    for (let h = 1; h < 30; h++) v += Math.sin((2 * Math.PI * 140 * h * i) / rate) * (Math.exp(-(((140 * h - 600) / 300) ** 2)) + 0.4 * Math.exp(-(((140 * h - 1700) / 400) ** 2)));
+    return 0.08 * v * Math.max(0, Math.sin((2 * Math.PI * 2 * i) / rate));
+  });
+  const wav = Buffer.from(encodeWavPcm16(x, x, rate));
+  const server = http.createServer((request, reply) => {
+    const sound = request.url === "/voice.wav";
+    reply.setHeader("content-type", sound ? "audio/wav" : "text/html");
+    reply.end(sound ? wav : "<title>Voice</title><audio src=/voice.wav autoplay loop></audio>");
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  return server;
+}
+
 async function check(language) {
   const text = (key, ...values) => read(language)[key].message.replace(/\$([1-9])/g, (_, n) => values[n - 1]);
   const browser = await startChrome({ language });
@@ -97,11 +117,10 @@ async function check(language) {
     await run(`document.querySelector('[data-tse-mode="1"]').click()`);
     await until(`document.getElementById("tse-tsad-label").textContent === ${JSON.stringify(text("targetActive"))}`, 5, "Keep");
 
-    // An error that starts in the service worker arrives in the user's language.
-    await run(`document.getElementById("btn-capture").click()`);
-    await until(`!!document.getElementById("alert-box").textContent`, 15, "the error of capturing this page");
-    const alert = await shown("alert-box");
-    assert([text("errorInternalPage"), text("clickToolbar")].includes(alert), alert);
+    // An error of the audio engine arrives in the user's language: there is no tab to take a sample from yet.
+    await run(`{ const grab = document.getElementById("btn-tse-grab"); grab.disabled = false; grab.click(); }`);
+    await until(`!!document.getElementById("alert-box").textContent`, 15, "the error of a sample without a tab");
+    assert.equal(await shown("alert-box"), text("errorCaptureFirst"));
 
     await run(`document.querySelector('.mode-tab[data-mode="sandbox"]').click()`);
     const open = async (kind) => {
@@ -135,8 +154,24 @@ async function check(language) {
     await sleep(300);
     await shoot("settings");
     assert.equal(await run(`document.querySelectorAll(".model-item").length > 3`), true);
+    await run(`document.getElementById("btn-close-drawer").click()`);
+
+    // The voice sample is the last ten seconds of a tab that plays. The panel stays open in a background tab.
+    const server = await buzzing();
+    await browser.openPage(`http://127.0.0.1:${server.address().port}/`);
+    await sleep(1000);
+    await run(`document.querySelector('.mode-tab[data-mode="voice_lock"]').click(); document.getElementById("btn-capture").click()`);
+    await until(`document.getElementById("capture-badge").textContent === ${JSON.stringify(text("liveOriginal"))}`, 15, "the capture of a tab");
+    await sleep(11000);
+    await run(`document.getElementById("btn-tse-grab").click()`);
+    await until(`document.getElementById("tse-clip-src").textContent !== ""`, 5, "the voice sample");
+    assert.equal(await shown("tse-clip-src"), `${text("clipFromTab")} (10s)`);
+    assert.equal(await shown("tse-qa-badge"), text("badge_GOOD"), await shown("tse-qa-msg"));
+    await run(`document.getElementById("btn-stop").click()`);
+    await until(`document.getElementById("capture-badge").textContent === ${JSON.stringify(text("readyToCapture"))}`, 10, "the end of the capture");
+    server.close();
     assert.deepEqual(problems, [], "errors in the page");
-    console.log(`PASS side panel in ${language}: text, engine, errors, WebM${mp4 ? ", MP4" : ""}, silent, broken and long files`);
+    console.log(`PASS side panel in ${language}: text, engine, errors, WebM${mp4 ? ", MP4" : ""}, silent, broken and long files, voice sample from a tab`);
   } finally {
     await browser.close();
   }

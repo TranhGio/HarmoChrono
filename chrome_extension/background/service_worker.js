@@ -125,7 +125,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
       {
         type: "tab_navigated",
         tabId,
-        tabTitle: tab?.title || changeInfo.title || "Active Tab",
+        tabTitle: tab?.title || changeInfo.title || "",
         tabUrl: tab?.url || changeInfo.url || "",
       },
       { createIfMissing: false }
@@ -169,10 +169,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
             type: "start_capture",
             streamId,
             tabId: tab.id,
-            tabTitle: tab.title || "Active Tab",
+            tabTitle: tab.title || "",
             tabUrl: tab.url || "",
           });
-          sendResponse({ ...resp, tabTitle: tab.title || "Active Tab", tabUrl: tab.url || "" });
+          sendResponse({ ...resp, tabTitle: tab.title || "", tabUrl: tab.url || "" });
           break;
         }
         case "stop_capture": {

@@ -43,12 +43,10 @@ let fileJob = null; // { timer, ctx }
 // Volatile RAM-only Voice Lock enrollment clip (never persisted to disk/storage; zeroed on clear/stop)
 let volatileEnrollClip = null; // { left: Float32Array, right: Float32Array, sampleRate: number, source: string }
 
-const DEFAULT_TAB_TITLE = "Open YouTube, podcast, or meeting tab";
-
 const engineState = {
   capturing: false,
   tabId: null,
-  tabTitle: DEFAULT_TAB_TITLE,
+  tabTitle: "",
   tabUrl: "",
   enabled: false,
   mode: "voice_clean",
@@ -312,7 +310,7 @@ async function startCapture({ streamId, tabId, tabTitle = "", tabUrl = "" }) {
   await attachBridgeChannel();
   engineState.capturing = true;
   engineState.tabId = tabId;
-  engineState.tabTitle = tabTitle || "Active Tab";
+  engineState.tabTitle = tabTitle || "";
   engineState.tabUrl = tabUrl || "";
 
   pushWorkletParams();
@@ -362,7 +360,7 @@ async function stopCapture() {
   engineState.compareOriginal = false;
   engineState.capturing = false;
   engineState.tabId = null;
-  engineState.tabTitle = DEFAULT_TAB_TITLE;
+  engineState.tabTitle = "";
   engineState.tabUrl = "";
   engineState.enabled = false;
   engineState.replaying = null;
