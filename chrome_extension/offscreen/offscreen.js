@@ -13,6 +13,7 @@
  */
 
 import { getModelEntry } from "../models/model_registry.js";
+import { userError } from "../models/user_error.js";
 import { evaluateEnrollmentClip } from "../audio/enrollment_qa.js";
 import { VOICE_SAMPLE_SECONDS } from "../audio/ring_buffer.js";
 import { SAME_VOICE, TSE_EMB_DIM, getTsadDisplayLabel, normalizeModeSign } from "../audio/tse_web.js";
@@ -199,21 +200,21 @@ function ensureWorker() {
     }
     if (msg.type === "worker_overload") {
       engineState.failSafe = true;
-      engineState.lastError = `Device overloaded (RTF ${msg.rtf}x) — safely bypassed to original audio.`;
+      engineState.lastError = userError("errorOverloaded", msg.rtf).message;
       if (workletNode) workletNode.port.postMessage({ type: "fail_safe" });
       broadcastState();
       return;
     }
     if (msg.type === "worker_error") {
       engineState.failSafe = true;
-      engineState.lastError = `Inference error (${msg.error}) — safely bypassed to original audio.`;
+      engineState.lastError = userError("errorInference", msg.error).message;
       if (workletNode) workletNode.port.postMessage({ type: "fail_safe" });
       broadcastState();
     }
   };
   worker.onerror = (err) => {
     engineState.failSafe = true;
-    engineState.lastError = `Worker crashed (${err.message || "unknown"}) — safely bypassed to original audio.`;
+    engineState.lastError = userError("errorWorker", err.message || "unknown").message;
     if (workletNode) workletNode.port.postMessage({ type: "fail_safe" });
     worker = null;
     broadcastState();
@@ -516,12 +517,12 @@ async function playAudioSnapshot(which, sampleRate, left, right) {
 }
 
 async function grabEnrollSnapshot() {
-  if (!workletNode) throw new Error("Capture a tab first, then take the sample while the person talks.");
+  if (!workletNode) throw userError("errorCaptureFirst");
   const reqId = `enr_${reqCounter++}`;
   const snap = await new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       pendingEnrollSnaps.delete(reqId);
-      reject(new Error("Timed out grabbing enrollment audio from Worklet."));
+      reject(userError("errorSampleTimeout"));
     }, 3000);
     pendingEnrollSnaps.set(reqId, {
       resolve: (d) => {
@@ -539,9 +540,9 @@ async function grabEnrollSnapshot() {
   });
 
   if (!snap.left || snap.left.length === 0) {
-    throw new Error("Nothing recorded yet. Let the person talk for about 10 seconds first.");
+    throw userError("errorNothingRecorded");
   }
-  return setEnrollClip(snap.left, snap.right, snap.sampleRate, "From the tab");
+  return setEnrollClip(snap.left, snap.right, snap.sampleRate, "");
 }
 
 async function setEnrollClip(left, right, sampleRate, sourceLabel) {
@@ -688,7 +689,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           break;
 
         case "replay_last":
-          if (!workletNode) throw new Error("Capture is not running.");
+          if (!workletNode) throw userError("errorNotCapturing");
           workletNode.port.postMessage({ type: "snapshot_replay", which: msg.which || "proc", seconds: 5.0 });
           sendResponse({ ok: true });
           break;
@@ -717,22 +718,22 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
             : msg.right
               ? new Float32Array(msg.right)
               : new Float32Array(left);
-          const qa = await setEnrollClip(left, right, msg.sampleRate || 16000, msg.source || "Uploaded Clip");
+          const qa = await setEnrollClip(left, right, msg.sampleRate || 16000, msg.source || "");
           sendResponse({ ok: true, qa, state: engineState });
           break;
         }
 
         case "tse_audition_clip": {
-          if (!volatileEnrollClip) throw new Error("No voice sample loaded yet.");
+          if (!volatileEnrollClip) throw userError("errorNoSample");
           await playAudioSnapshot("enroll", volatileEnrollClip.sampleRate, volatileEnrollClip.left, volatileEnrollClip.right);
           sendResponse({ ok: true, state: engineState });
           break;
         }
 
         case "tse_lock_voice": {
-          if (!volatileEnrollClip) throw new Error("Grab or open a voice sample first.");
+          if (!volatileEnrollClip) throw userError("errorNoSample");
           if (engineState.tse.qa?.status === "fail") {
-            throw new Error(`Enrollment QA failed (${engineState.tse.qa.badge}). Grab a cleaner clip before locking.`);
+            throw userError("errorSampleRejected");
           }
           const modeSign = normalizeModeSign(msg.modeSign ?? engineState.tse.modeSign);
           const reference = volatileEnrollClip;
@@ -750,7 +751,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           );
           if (reference !== volatileEnrollClip) {
             await workerRpc({ type: "clear_tse_voiceprint" });
-            throw new Error("The speaker sample changed. Lock the current sample again.");
+            throw userError("errorSampleChanged");
           }
           engineState.tse.modeSign = r.modeSign;
           engineState.tse.tsadLabel = r.tsadLabel;
@@ -761,7 +762,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
               status: "warn",
               badge: "TWO_VOICES",
               badges: ["TWO_VOICES"],
-              message: "This sample sounds like more than one voice, or very noisy. Press Listen, and take a new one if needed.",
+              message: ["qaTwoVoices"],
             };
           }
           broadcastState();
@@ -792,7 +793,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 
         // --- Local files chosen by the user, one segment per message ---
         case "file_begin": {
-          if (!engineState.modelLoaded) throw new Error("Load a model before processing a file.");
+          if (!engineState.modelLoaded) throw userError("errorLoadFirst");
           beginFileJob();
           try {
             const data = await workerRpc({ type: "file_begin", sampleRate: msg.sampleRate });
@@ -806,7 +807,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         }
 
         case "file_push": {
-          if (!fileJob) throw new Error("Processing was interrupted. Process the file again.");
+          if (!fileJob) throw userError("errorInterrupted");
           const job = fileJob;
           clearTimeout(job.timer);
           try {

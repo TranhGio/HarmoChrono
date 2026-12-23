@@ -66,5 +66,5 @@ assert.equal(buffer.snapshot("orig").left.length, 5 * 48000, "the A/B replay sta
 
 const short = evaluateEnrollmentClip(new Float32Array(1000), RATE);
 assert.equal(short.status, "fail");
-assert.match(short.message, /10 seconds/);
+assert.deepEqual(short.message, ["qaShort", "0.1"]);
 console.log("PASS voice sample: ten seconds, second voice, silence, short clip");

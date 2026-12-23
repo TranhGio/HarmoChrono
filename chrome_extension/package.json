@@ -9,6 +9,7 @@
     "pack:cws": "node scripts/pack_cws.mjs",
     "test": "node tests/e2e/offline_pass.mjs && node tests/e2e/stream_reset.mjs && node tests/e2e/worklet_timing.mjs && node tests/e2e/voice_sample.mjs",
     "test:e2e": "node tests/e2e/run_e2e_chrome.mjs",
+    "test:panel": "node tests/e2e/extension_panel.mjs",
     "test:extension": "node tests/e2e/extension_files.mjs"
   },
   "dependencies": {

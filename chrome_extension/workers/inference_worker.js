@@ -25,6 +25,7 @@ import { OfflinePass } from "../audio/offline_pass.js";
 import { StatefulResampler } from "../audio/resampler.js";
 import { getCachedModel } from "../models/model_manager.js";
 import { isCurrentWeight } from "../models/model_registry.js";
+import { userError } from "../models/user_error.js";
 
 ort.env.wasm.wasmPaths = new URL("../vendor/ort/", import.meta.url).href;
 
@@ -197,7 +198,7 @@ async function loadModel({ modelId, spec, bytes = null, precisionOverride = null
   if (!modelBytes) {
     const cached = await getCachedModel(modelId);
     if (!isCurrentWeight(cached) || !cached.bytes) {
-      throw new Error(`Model "${modelId}" is not cached locally yet. Import or download it first.`);
+      throw userError("errorNotDownloaded");
     }
     modelBytes = new Uint8Array(cached.bytes);
     precision = cached.precision || "fp32";
@@ -208,7 +209,7 @@ async function loadModel({ modelId, spec, bytes = null, precisionOverride = null
   const caps = await detectWebGPUCapabilities();
   const useWebGPU = caps.webgpu && spec.provider !== "wasm";
   if (useWebGPU && precision === "fp16" && !caps.shaderF16) {
-    throw new Error("This cached model is FP16, but your Chrome WebGPU driver lacks shader-f16. Load the FP32 variant instead.");
+    throw userError("errorNoFp16");
   }
 
   const provider = useWebGPU ? "webgpu" : "wasm";
@@ -303,7 +304,7 @@ async function loadModel({ modelId, spec, bytes = null, precisionOverride = null
 }
 
 async function runMicroBenchmark(nBlocks = 14) {
-  if (!activeStream || !activeSpec) throw new Error("No model loaded for micro-benchmark");
+  if (!activeStream || !activeSpec) throw userError("benchFirst");
   const B = activeSpec.blockFrames;
   const H = activeSpec.hop;
   const budgetMs = activeSpec.blockBudgetMs;
@@ -558,7 +559,7 @@ async function handleCommand(msg) {
       }
 
       case "file_begin": {
-        if (!activeStream || !activeSpec) throw new Error("Load a model before processing a file.");
+        if (!activeStream || !activeSpec) throw userError("errorLoadFirst");
         filePass = new OfflinePass(activeStream, activeSpec, msg.sampleRate);
         const { kind, id: modelId, provider, precision, sampleRate } = activeSpec;
         self.postMessage({ type: "reply", reqId, ok: true, data: { kind, modelId, provider, precision, sampleRate } });
@@ -566,7 +567,7 @@ async function handleCommand(msg) {
       }
 
       case "file_push": {
-        if (!filePass) throw new Error("Processing was interrupted. Process the file again.");
+        if (!filePass) throw userError("errorInterrupted");
         const pass = filePass;
         let out;
         try {
@@ -596,7 +597,7 @@ async function handleCommand(msg) {
       case "encode_tse_clip": {
         const camRec = await getCachedModel("campp_192");
         if (!camRec || !camRec.bytes) {
-          throw new Error("CAM++ speaker encoder (campp_192) is not cached yet. Click Download on Voice Lock TSE in Models drawer.");
+          throw userError("errorNoEncoder");
         }
         if (!camppSession) {
           camppSession = await CamppEncoderWeb.create(ort, camRec.bytes, { provider: "wasm" });

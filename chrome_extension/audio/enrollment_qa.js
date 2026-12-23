@@ -9,6 +9,8 @@
  *      -> HIGH_NOISE_OR_OVERLAP
  *
  * Pure JS, zero allocations on audio thread (runs on-demand during enrollment).
+ *
+ * `message` is a key of _locales with its values. The side panel shows it in the user's language.
  */
 
 function percentile(sortedArr, p) {
@@ -101,7 +103,7 @@ export function evaluateEnrollmentClip(input, sampleRate = 16000, options = {}) 
       status: "fail",
       badge: "TOO_SHORT",
       badges: ["TOO_SHORT"],
-      message: "Clip is too short. Use about 10 seconds of one person talking.",
+      message: ["qaShort", totalSec.toFixed(1)],
       metrics: {
         totalSec: +totalSec.toFixed(2),
         activeSec: 0,
@@ -318,33 +320,31 @@ export function evaluateEnrollmentClip(input, sampleRate = 16000, options = {}) 
   // 4. Structured decision rules (ordered cleanly so quiet clip -> TOO_QUIET, short clip -> TOO_SHORT)
   const badges = [];
   let status = "pass";
-  let message = totalSec < 6
-    ? "Clear voice, ready to lock. About 10 seconds would follow this person more reliably."
-    : "Clear single-speaker reference clip ready to lock.";
+  let message = [totalSec < 6 ? "qaGoodShort" : "qaGood"];
 
   if (totalSec < 1.2) {
     badges.push("TOO_SHORT");
     status = "fail";
-    message = `Clip is only ${totalSec.toFixed(1)}s. Use about 10 seconds of one person talking.`;
+    message = ["qaShort", totalSec.toFixed(1)];
   } else if (rmsDb < -42.0 && peak < 0.025) {
     badges.push("TOO_QUIET");
     status = "fail";
-    message = `Audio is too quiet (${rmsDb.toFixed(1)} dBFS). Increase volume or grab a clearer speech moment.`;
+    message = ["qaQuiet", rmsDb.toFixed(1)];
   } else if (activeSec < 1.0) {
     badges.push("TOO_SHORT");
     status = "fail";
-    message = `Only ${activeSec.toFixed(1)}s of active speech detected (need ≥ 1.0s). Grab while target speaker is talking.`;
+    message = ["qaLittleSpeech", activeSec.toFixed(1)];
   } else if (activeRmsDb < -36.0) {
     badges.push("TOO_QUIET");
     status = "fail";
-    message = `Active voice level is very low (${activeRmsDb.toFixed(1)} dBFS). Try a louder speech segment.`;
+    message = ["qaQuiet", activeRmsDb.toFixed(1)];
   }
 
   if (peak >= 0.985 && clipRatio >= 0.003) {
     badges.push("CLIPPING");
     if (status === "pass") {
       status = clipRatio >= 0.02 ? "fail" : "warn";
-      message = `Clipping detected (${(clipRatio * 100).toFixed(1)}% samples). Lower input gain or grab a cleaner clip.`;
+      message = ["qaClipping", (clipRatio * 100).toFixed(1)];
     }
   }
 
@@ -357,11 +357,7 @@ export function evaluateEnrollmentClip(input, sampleRate = 16000, options = {}) 
     badges.push("HIGH_NOISE_OR_OVERLAP");
     if (status === "pass") {
       status = (halfCosine !== null && halfCosine < 0.50) || veryHighNoise ? "fail" : "warn";
-      message = lowHalfEmb
-        ? `Voice changed across clip (half cosine ${halfCosine.toFixed(2)}). Possible speaker overlap — grab a solo moment.`
-        : lowStability
-          ? `Spectral instability (${stabilityScore.toFixed(2)}) suggests overlapping speakers or heavy music. Audition before locking.`
-          : `Heavy background noise detected (SNR ~${snrDb.toFixed(1)} dB). Audition or grab a cleaner sample.`;
+      message = lowHalfEmb ? ["qaTwoVoices"] : lowStability ? ["qaUnstable"] : ["qaNoisy", snrDb.toFixed(1)];
     }
   }
 
