@@ -54,6 +54,9 @@ Use `revision=` in Python or `--revision` on the CLI to select a model snapshot.
 # Auto-detects CPU (INT8) or NVIDIA CUDA (Block-64 FP16 + GPU IOBinding + CUDA Graphs)
 harmochrono clean noisy.wav clean.wav
 
+# Clean every recording in a folder. The model loads once, damaged files are reported and skipped
+harmochrono clean recordings/ clean/
+
 # Force NVIDIA CUDA or TensorRT FP16 on Ubuntu/Windows GPUs
 harmochrono clean noisy.wav clean.wav --device cuda --variant block64_fp16
 harmochrono clean noisy.wav clean.wav --device tensorrt --variant block64_fp16
