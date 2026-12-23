@@ -612,13 +612,11 @@ async function handleCommand(msg) {
           const rs = new StatefulResampler(srIn, 16000);
           mono16 = rs.process(mono);
         }
-        const emb = await camppSession.encode16k(mono16);
+        const { embedding, likeness } = await camppSession.encodeVoiceSample16k(mono16);
         mono.fill(0);
         if (mono16 !== mono) mono16.fill(0);
-        const norm = l2NormalizeEmbedding(emb);
-        emb.fill(0);
-        tseEmbedding.set(norm);
-        norm.fill(0);
+        tseEmbedding.set(embedding);
+        embedding.fill(0);
         tseEnrolled = true;
         if (typeof msg.modeSign === "number") tseModeSign = normalizeModeSign(msg.modeSign);
         if (activeStream && activeSpec?.kind === "tse") {
@@ -629,7 +627,7 @@ async function handleCommand(msg) {
             type: "reply",
             reqId,
             ok: true,
-            data: { enrolled: true, usedCampp: true, modeSign: tseModeSign, tsadLabel: getTsadDisplayLabel(tseModeSign) },
+            data: { enrolled: true, usedCampp: true, likeness, modeSign: tseModeSign, tsadLabel: getTsadDisplayLabel(tseModeSign) },
           });
         }
         break;

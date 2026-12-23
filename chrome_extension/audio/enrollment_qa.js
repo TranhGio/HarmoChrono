@@ -1,14 +1,14 @@
 /**
  * Voice Lock Enrollment Quality Assurance (Plan v2 Feature 5.3 / 6.3).
  *
- * Evaluates a 3-second grabbed or uploaded speaker reference clip for:
+ * Evaluates a grabbed or uploaded speaker reference clip of up to 10 seconds for:
  *   1. Speech activity duration (< 1.0s active -> TOO_SHORT)
  *   2. RMS & active speech level (<-42 dBFS overall or <-36 dBFS active -> TOO_QUIET)
  *   3. Hard clipping (peak >= 0.985 and clipped ratio >= 0.3% -> CLIPPING)
  *   4. SNR floor & multi-window spectral/energy stability (and optional CAM++ half-clip cosine)
  *      -> HIGH_NOISE_OR_OVERLAP
  *
- * Pure JS, zero allocations on audio thread (runs on-demand during enrollment), < 10 ms per 3s clip.
+ * Pure JS, zero allocations on audio thread (runs on-demand during enrollment).
  */
 
 function percentile(sortedArr, p) {
@@ -101,7 +101,7 @@ export function evaluateEnrollmentClip(input, sampleRate = 16000, options = {}) 
       status: "fail",
       badge: "TOO_SHORT",
       badges: ["TOO_SHORT"],
-      message: "Clip is too short. Grab or upload at least 1.5–3 seconds of speech.",
+      message: "Clip is too short. Use about 10 seconds of one person talking.",
       metrics: {
         totalSec: +totalSec.toFixed(2),
         activeSec: 0,
@@ -315,15 +315,17 @@ export function evaluateEnrollmentClip(input, sampleRate = 16000, options = {}) 
     halfCosine = +vecCosine(options.halfEmbeddings[0], options.halfEmbeddings[1]).toFixed(3);
   }
 
-  // 4. Structured decision rules (ordered cleanly so quiet 3s clip -> TOO_QUIET, short clip -> TOO_SHORT)
+  // 4. Structured decision rules (ordered cleanly so quiet clip -> TOO_QUIET, short clip -> TOO_SHORT)
   const badges = [];
   let status = "pass";
-  let message = "Clear single-speaker reference clip ready to lock.";
+  let message = totalSec < 6
+    ? "Clear voice, ready to lock. About 10 seconds would follow this person more reliably."
+    : "Clear single-speaker reference clip ready to lock.";
 
   if (totalSec < 1.2) {
     badges.push("TOO_SHORT");
     status = "fail";
-    message = `Clip is only ${totalSec.toFixed(1)}s. Grab or upload at least 2–3 seconds of speech.`;
+    message = `Clip is only ${totalSec.toFixed(1)}s. Use about 10 seconds of one person talking.`;
   } else if (rmsDb < -42.0 && peak < 0.025) {
     badges.push("TOO_QUIET");
     status = "fail";
@@ -359,7 +361,7 @@ export function evaluateEnrollmentClip(input, sampleRate = 16000, options = {}) 
         ? `Voice changed across clip (half cosine ${halfCosine.toFixed(2)}). Possible speaker overlap — grab a solo moment.`
         : lowStability
           ? `Spectral instability (${stabilityScore.toFixed(2)}) suggests overlapping speakers or heavy music. Audition before locking.`
-          : `Heavy background noise detected (SNR ~${snrDb.toFixed(1)} dB). Audition or grab a cleaner 3s sample.`;
+          : `Heavy background noise detected (SNR ~${snrDb.toFixed(1)} dB). Audition or grab a cleaner sample.`;
     }
   }
 

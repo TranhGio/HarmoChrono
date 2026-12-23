@@ -177,7 +177,7 @@ No login, account, or API key is required. All processing runs 100% locally in C
 
 1. Open any browser tab playing speech or music (for example, an HTML5 audio/video player or podcast page).
 2. Click the HarmoChrono Studio toolbar icon to open the Chrome Side Panel.
-3. Click "Capture current tab" and then click "Load / Activate Model" under Voice Clean (or Music Splitter). The extension downloads the SHA-256-verified .onnx weights directly from Hugging Face into local IndexedDB and processes the live tab audio locally with real-time IN/OUT waveforms, Clean Strength / Vocals & Music sliders, Hold-to-Compare bypass, and a 5-second volatile replay buffer.
+3. Click "Capture current tab" and then click "Load / Activate Model" under Voice Clean (or Music Splitter). The extension downloads the SHA-256-verified .onnx weights directly from Hugging Face into local IndexedDB and processes the live tab audio locally with real-time IN/OUT waveforms, Clean Strength / Vocals & Music sliders, Hold-to-Compare bypass, and a 5-second A/B replay from a 10-second volatile buffer.
 4. Click "Stop capture" to restore normal tab audio playback and wipe all volatile RAM buffers.
 5. (Optional) Open the "Files" (Local Lab) tab, open any local .wav or .mp3 of up to 10 minutes, click "Process file", compare Original vs. Processed, and test local WAV export. Note that WAV export is strictly scoped to user-provided local files; live tab audio cannot be recorded or exported.
 ```

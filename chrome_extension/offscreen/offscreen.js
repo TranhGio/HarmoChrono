@@ -7,14 +7,15 @@
  *   - Silent 0.0-gain keepalive oscillator while capturing to protect against MV3
  *     Offscreen `AUDIO_PLAYBACK` 30-second silence teardown during paused videos
  *   - Dedicated Inference Worker (`workers/inference_worker.js`) bridged directly to AudioWorklet via MessageChannel
- *   - Volatile RAM-only 5-second A/B Replay playback + Voice Lock 3s Enrollment QA & Audition
+ *   - Volatile RAM-only 5-second A/B Replay playback + Voice Lock enrollment (up to 10 s) with QA & Audition
  *   - Local file jobs, received in segments (strictly for user-selected local files)
  *   - Automatic Fail-Safe Passthrough + sleep/resume AudioContext recovery
  */
 
 import { getModelEntry } from "../models/model_registry.js";
 import { evaluateEnrollmentClip } from "../audio/enrollment_qa.js";
-import { TSE_EMB_DIM, getTsadDisplayLabel, normalizeModeSign } from "../audio/tse_web.js";
+import { VOICE_SAMPLE_SECONDS } from "../audio/ring_buffer.js";
+import { SAME_VOICE, TSE_EMB_DIM, getTsadDisplayLabel, normalizeModeSign } from "../audio/tse_web.js";
 import { packPcm16Base64, unpackPcm16Base64 } from "../audio/wav_encoder.js";
 
 let worker = null;
@@ -514,8 +515,8 @@ async function playAudioSnapshot(which, sampleRate, left, right) {
   src.start();
 }
 
-async function grabEnrollSnapshot(seconds = 3.0) {
-  if (!workletNode) throw new Error("Capture a tab first to grab the last 3 seconds.");
+async function grabEnrollSnapshot() {
+  if (!workletNode) throw new Error("Capture a tab first, then take the sample while the person talks.");
   const reqId = `enr_${reqCounter++}`;
   const snap = await new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -532,15 +533,15 @@ async function grabEnrollSnapshot(seconds = 3.0) {
       type: "snapshot_replay",
       which: "orig",
       purpose: "enroll",
-      seconds,
+      seconds: VOICE_SAMPLE_SECONDS,
       reqId,
     });
   });
 
   if (!snap.left || snap.left.length === 0) {
-    throw new Error("Replay buffer is empty. Let the tab play for at least 2–3 seconds first.");
+    throw new Error("Nothing recorded yet. Let the person talk for about 10 seconds first.");
   }
-  return setEnrollClip(snap.left, snap.right, snap.sampleRate, "Grabbed 3s (Live Tab)");
+  return setEnrollClip(snap.left, snap.right, snap.sampleRate, "From the tab");
 }
 
 async function setEnrollClip(left, right, sampleRate, sourceLabel) {
@@ -703,8 +704,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           break;
 
         // --- Phase P3 Voice Lock Enrollment & Control ---
-        case "tse_grab_3s": {
-          const qa = await grabEnrollSnapshot(3.0);
+        case "tse_grab_sample": {
+          const qa = await grabEnrollSnapshot();
           sendResponse({ ok: true, qa, state: engineState });
           break;
         }
@@ -722,14 +723,14 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         }
 
         case "tse_audition_clip": {
-          if (!volatileEnrollClip) throw new Error("No 3-second reference clip loaded yet.");
+          if (!volatileEnrollClip) throw new Error("No voice sample loaded yet.");
           await playAudioSnapshot("enroll", volatileEnrollClip.sampleRate, volatileEnrollClip.left, volatileEnrollClip.right);
           sendResponse({ ok: true, state: engineState });
           break;
         }
 
         case "tse_lock_voice": {
-          if (!volatileEnrollClip) throw new Error("Grab or upload a 3-second speech clip first.");
+          if (!volatileEnrollClip) throw new Error("Grab or open a voice sample first.");
           if (engineState.tse.qa?.status === "fail") {
             throw new Error(`Enrollment QA failed (${engineState.tse.qa.badge}). Grab a cleaner clip before locking.`);
           }
@@ -754,6 +755,15 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           engineState.tse.modeSign = r.modeSign;
           engineState.tse.tsadLabel = r.tsadLabel;
           engineState.tse.enrolled = true;
+          if (r.likeness < SAME_VOICE) {
+            engineState.tse.qa = {
+              ...engineState.tse.qa,
+              status: "warn",
+              badge: "TWO_VOICES",
+              badges: ["TWO_VOICES"],
+              message: "This sample sounds like more than one voice, or very noisy. Press Listen, and take a new one if needed.",
+            };
+          }
           broadcastState();
           sendResponse({ ok: true, state: engineState });
           break;

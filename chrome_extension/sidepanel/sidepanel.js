@@ -5,7 +5,7 @@
  *   - 60fps Dual Waveform Canvas Visualizer (IN lavender vs OUT mint from scalar Worklet telemetry)
  *   - Full state hydration on reopen (`tabTitle`, preset, sliders, TSE state, telemetry)
  *   - First-Run Auto Device Optimization card with 1-click "Apply Recommended"
- *   - Phase P3 Voice Lock UI (Grab Last 3s, Upload 3s Clip, Enrollment QA badge, Audition, Keep/Mute/Neutral, honest TSAD LED)
+ *   - Phase P3 Voice Lock UI (Grab last 10s, open a clip, Enrollment QA badge, Audition, Keep/Mute/Neutral, honest TSAD LED)
  *   - Local Audio Sandbox Tester (drop/select user's own .wav/.mp3 -> process with exact loaded WebGPU engine -> live A/B -> WAV export)
  *   - 1-Click Local Dev Model Server sync + manual Reset State icon button
  */
@@ -20,6 +20,7 @@ import {
 } from "../models/model_manager.js";
 import { encodeWavPcm16, packPcm16Base64, unpackPcm16Base64 } from "../audio/wav_encoder.js";
 import { evaluateEnrollmentClip } from "../audio/enrollment_qa.js";
+import { VOICE_SAMPLE_SECONDS } from "../audio/ring_buffer.js";
 import { getTsadDisplayLabel } from "../audio/tse_web.js";
 
 const $ = (id) => document.getElementById(id);
@@ -436,7 +437,7 @@ function renderCacheBadges() {
   ui.btnTseGrab.disabled = !currentState?.capturing || sandboxBusy;
   ui.tseModeBtns.forEach(btn => { btn.disabled = sandboxBusy; });
   ui.btnTseUpload.disabled = sandboxBusy;
-  ui.btnTseGrab.title = currentState?.capturing ? "Use the last three seconds" : "Capture a tab first";
+  ui.btnTseGrab.title = currentState?.capturing ? "Click after one person has talked for about 10 seconds" : "Capture a tab first";
   ui.btnPower.disabled = busy || !currentState?.capturing || !loaded || needsVoice(getModelEntry(loaded));
   if (currentState?.capturing && needsVoice(getModelEntry(loaded))) {
     $("quick-tip").textContent = "Lock a voice sample or select Clean all to start.";
@@ -1183,9 +1184,9 @@ ui.rngMusic.addEventListener("input", () => {
 // --- Phase P3 Voice Lock Enrollment & Controls ---
 ui.btnTseGrab.addEventListener("click", async () => {
   showAlert("");
-  const resp = await offscreenRpc({ type: "tse_grab_3s" });
+  const resp = await offscreenRpc({ type: "tse_grab_sample" });
   if (!resp?.ok) {
-    showAlert(resp?.error || "Could not grab last 3s from tab.");
+    showAlert(resp?.error || "Could not take a voice sample from the tab.");
     return;
   }
   renderState(resp.state);
@@ -1199,7 +1200,7 @@ ui.fileTseClip.addEventListener("change", async () => {
   if (!file) return;
   try {
     showAlert("");
-    const dec = await decodeAudioFile(file, 5.0);
+    const dec = await decodeAudioFile(file, VOICE_SAMPLE_SECONDS);
     // Run local QA immediately & forward to offscreen volatile RAM
 
     if (HAS_CHROME_RUNTIME) {
@@ -1253,8 +1254,11 @@ ui.btnTseLock.addEventListener("click", async () => {
   showAlert("");
   if (HAS_CHROME_RUNTIME) {
     if (!currentState?.tse?.modelLoaded && !await activateModel("tse_base_16k_b8")) return;
+    ui.btnTseLock.disabled = true;
+    ui.btnTseLock.textContent = "Locking…";
     const resp = await offscreenRpc({ type: "tse_lock_voice", modeSign: currentState?.tse?.modeSign ?? localTseMode });
     if (!resp?.ok) {
+      renderTseState(currentState?.tse);
       showAlert(resp?.error || "Could not lock voiceprint.");
       return;
     }

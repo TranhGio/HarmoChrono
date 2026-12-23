@@ -242,7 +242,7 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--level", type=float, default=100.0, help="Suppression wet/dry level 0..100")
 
     def add_speaker(p):
-        p.add_argument("--reference", help="Short, clean recording of one speaker")
+        p.add_argument("--reference", help="Clean recording of one speaker, about 10 seconds")
         p.add_argument("--encoder", help="Local CAM++ encoder for use with --onnx")
         p.add_argument("--mode", choices=VoiceLock.modes)
 

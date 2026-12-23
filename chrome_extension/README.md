@@ -48,7 +48,7 @@ The gear opens Settings for model management, device recommendations and benchma
   - **Local Audio Sandbox ("Local Lab")**: drop/select your own `.wav`/`.mp3`, process through the exact loaded HarmoChrono WebGPU engine, live A/B monitor, and export WAV (strictly local files only — never tabCapture ripping).
 - **Phase P3 Voice Lock Runtime & Enrollment QA** (`audio/tse_web.js`, `audio/enrollment_qa.js`):
   - 16 kHz causal TSE runtime (`mode_sign`: `+1.0` Keep / `-1.0` Mute / `0.0` Neutral, 192-dim L2-normalized embedding, pure-JS Kaldi 80-Mel Fbank for CAM++, Step-1 & Block-B WebGPU state-carry, volatile RAM-only voiceprint with 1-click zeroing).
-  - Enrollment QA checks speech duration, RMS/SNR floor, clipping, and multi-window spectral stability (`GOOD`, `TOO_QUIET`, `TOO_SHORT`, `CLIPPING`, `HIGH_NOISE_OR_OVERLAP`), with 3-second Audition Preview before locking and honest TSAD LED (`Target Speaker Active` in Keep; `Output Voice Activity` in Mute/Neutral).
+  - Enrollment QA checks speech duration, RMS/SNR floor, clipping, and multi-window spectral stability (`GOOD`, `TOO_QUIET`, `TOO_SHORT`, `CLIPPING`, `HIGH_NOISE_OR_OVERLAP`), with an audition preview before locking, a notice when the sample seems to hold two voices, and honest TSAD LED (`Target Speaker Active` in Keep; `Output Voice Activity` in Mute/Neutral).
 - **Hardened MV3 Lifecycle & Offscreen Keepalive** (`background/service_worker.js`, `offscreen/offscreen.js`):
   - Silent `0.0`-gain keepalive oscillator while capturing prevents MV3 `AUDIO_PLAYBACK` 30-second teardown during paused videos.
   - Session-persisted tab tracking survives Service Worker suspend; automatic recurrent state reset on tab URL navigation + manual **Reset State** button in Telemetry bar.
